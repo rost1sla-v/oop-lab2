@@ -1,0 +1,367 @@
+@startuml
+left to right direction
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+skinparam nodesep 35
+skinparam ranksep 50
+
+' --- ЛЕВЫЙ БЛОК: ВВОД, ВЫВОД И КОНТРОЛЛЕРЫ ---
+class Visual {
+  -mode_ : RenderMode
+  +ToggleMode()
+  +SetHighlight(x : int, y : int)
+  +SetTeleportOverlay(...)
+  +Render(game : Game&)
+  +ShowGameOver(is_victory : bool)
+}
+
+class ActionMenu {
+  +BindToGame(...)
+  +ChooseAbilityReward(...) : int
+  +ChooseAbilityToUse(...) : int
+  +ChooseItemToUse(...) : int
+  +SelectDistantTarget(...) : bool
+  +SelectTeleportTarget(...) : bool
+}
+
+class InputManager {
+  -key_bindings_ : map<char, Command>
+  +GetCommand() : Command
+  +ReadChoice(...) : int
+  +ReadActionKey() : char
+}
+
+class GameCallbacks <<struct>> {
+  +on_state_changed : function
+  +on_game_over : function
+  +on_toggle_render_mode : function
+  +on_choose_ability_menu : function
+  +on_use_ability_menu : function
+  +on_use_item_menu : function
+  +on_select_distant_target : function
+  +on_select_teleport_target : function
+}
+
+class Game {
+  -field_ : Field
+  -units_ : UnitManager
+  -generator_ : LevelGenerator
+  -ability_factory_ : AbilityFactory
+  -turn_controller_ : TurnController
+  -bot_controller_ : BotController
+  -callbacks_ : GameCallbacks
+  -GrantReward(is_initial : bool)
+  -ProcessCommand(cmd : Command)
+  -MakeMove(dx : int, dy : int) : bool
+  +SetCallbacks(callbacks : GameCallbacks)
+  +Run(input : InputManager&)
+}
+
+class TurnController {
+  -callbacks_ : GameCallbacks
+  -HandleCollision(...)
+  -SelectTarget(...) : bool
+  -AwardKills(units : UnitManager&)
+  +TryStepRobot(...)
+  +MovePlayer(...)
+  +UsePlayerAbility(...)
+  +UsePlayerItem(...)
+}
+
+class BotController {
+  -TryUseBotAbility(...)
+  -ProcessSingleBot(...)
+  +ProcessBotTurns(...)
+}
+
+class AbilityFactory {
+  +Create(type : AbilityType) : unique_ptr<Ability>
+  +ApplyReward(player : PlayerRobot&, choice : int)
+}
+
+class LevelGenerator {
+  -SetupObstacles(...)
+  -SetupCellStatuses(...)
+  -AssignBotAbility(bot : Robot&)
+  -SpawnBots(...)
+  +Generate(field : Field&, units : UnitManager&)
+}
+
+' --- ЦЕНТРАЛЬНЫЙ БЛОК: МОДЕЛЬ И МЕНЕДЖЕРЫ ---
+class Field {
+  -height_ : int
+  -width_ : int
+  -grid_ : vector<vector<Cell>>
+  +IsAccessible(x : int, y : int) : bool
+  +GetCellModifiable(x : int, y : int) : Cell&
+  +GetDistance(...) : int
+}
+
+class Cell {
+  -is_accessible_ : bool
+  -statuses_ : vector<unique_ptr<Status>>
+  +AddStatus(status : unique_ptr<Status>)
+  +ApplyStatuses(robot : Robot&)
+}
+
+class UnitManager {
+  -player_ : PlayerRobot
+  -bots_ : vector<Robot>
+  +GetRobot(x : int, y : int) : Robot*
+  +RestoreEnergyAll()
+  +CleanDeadRobots()
+  +CheckVictoryCondition() : bool
+}
+
+class Robot {
+  #current_health_ : int
+  #max_health_ : int
+  #attack_damage_ : int
+  #current_energy_ : int
+  #max_energy_ : int
+  #rank_ : int
+  #is_enemy_ : bool
+  #status_manager_ : StatusManager
+  #ability_manager_ : AbilityManager
+  +Heal(amount : int)
+  +TakeDamage(amount : int)
+  +RestoreEnergy(amount : int)
+  +ConsumeEnergy(amount : int)
+  +ModifyAttackDamage(delta : int)
+  +Interact(other : Robot&)
+  +AddStatus(status : unique_ptr<Status>)
+  +CanUseAbility() : bool
+}
+
+class PlayerRobot {
+  -current_experience_ : int
+  -experience_for_next_rank_ : int
+  -inventory_ : Inventory
+  -on_rank_up_ : function
+  -CheckRankUp()
+  +GainExperience(amount : int)
+}
+
+class AbilityManager {
+  -abilities_ : vector<unique_ptr<Ability>>
+  +HasAbility(type : AbilityType) : bool
+  +AddAbility(ability : unique_ptr<Ability>) : bool
+  +UpgradeAbility(index : int) : bool
+  +UseAbility(...) : bool
+}
+
+class StatusManager {
+  -statuses_ : vector<unique_ptr<Status>>
+  -RemoveExpired()
+  +AddStatus(status : unique_ptr<Status>, robot : Robot&)
+  +ProcessTurnStart(robot : Robot&)
+  +ProcessTurnEnd(robot : Robot&)
+  +ProcessIncomingDamage(damage : int) : int
+  +CanMove() : bool
+  +CanUseAbility() : bool
+}
+
+class Inventory {
+  -items_ : vector<unique_ptr<Item>>
+  +AddItem(item : unique_ptr<Item>)
+  +UseItem(index : int, robot : Robot&) : bool
+}
+
+' --- ПРАВЫЙ БЛОК: ИНТЕРФЕЙСЫ И РЕАЛИЗАЦИИ ---
+interface Ability {
+  +type() : AbilityType
+  +energy_cost() : int
+  +range() : int
+  +NeedsTarget() : bool
+  +Execute(...) : bool
+  +Upgrade()
+}
+
+class SquareStrikeAbility {
+  -energy_cost_ : int
+  -damage_ : int
+  -radius_ : int
+  +Execute(...) : bool
+  +Upgrade()
+}
+
+class DistantStrikeAbility {
+  -energy_cost_ : int
+  -damage_ : int
+  -range_ : int
+  +Execute(...) : bool
+  +Upgrade()
+}
+
+class HealAbility {
+  -energy_cost_ : int
+  -heal_amount_ : int
+  +Execute(...) : bool
+  +Upgrade()
+}
+
+class TeleportAbility {
+  -energy_cost_ : int
+  -range_ : int
+  +Execute(...) : bool
+  +Upgrade()
+}
+
+interface Status {
+  +type() : StatusType
+  +OnApply(robot : Robot&)
+  +OnTurnStart(robot : Robot&)
+  +OnTurnEnd(robot : Robot&)
+  +ModifyIncomingDamage(damage : int) : int
+  +CanMove() : bool
+  +CanUseAbility() : bool
+  +TryMerge(other : Status&) : bool
+  +IsExpired() : bool
+  +Clone() : unique_ptr<Status>
+}
+
+abstract class BaseStatus {
+  +OnApply(robot : Robot&)
+  +OnTurnStart(robot : Robot&)
+  +OnTurnEnd(robot : Robot&)
+  +ModifyIncomingDamage(damage : int) : int
+  +CanMove() : bool
+  +CanUseAbility() : bool
+}
+
+class SlowdownStatus {
+  -remaining_turns_ : int
+  +OnTurnEnd(robot : Robot&)
+  +CanMove() : bool
+  +TryMerge(...) : bool
+  +Clone() : unique_ptr<Status>
+}
+
+class OverloadStatus {
+  -is_active_ : bool
+  +CanUseAbility() : bool
+  +OnAbilityAttempt()
+  +TryMerge(...) : bool
+  +Clone() : unique_ptr<Status>
+}
+
+class BurnStatus {
+  -remaining_turns_ : int
+  -damage_per_turn_ : int
+  +OnTurnStart(robot : Robot&)
+  +OnTurnEnd(robot : Robot&)
+  +TryMerge(...) : bool
+  +Clone() : unique_ptr<Status>
+}
+
+class ShieldStatus {
+  -shield_capacity_ : int
+  +ModifyIncomingDamage(damage : int) : int
+  +TryMerge(...) : bool
+  +Clone() : unique_ptr<Status>
+}
+
+class AttackBoostStatus {
+  -bonus_damage_ : int
+  -remaining_turns_ : int
+  +OnApply(robot : Robot&)
+  +OnTurnEnd(robot : Robot&)
+  +TryMerge(...) : bool
+  +Clone() : unique_ptr<Status>
+}
+
+class ItemPresenceStatus {
+  -item_ : unique_ptr<Item>
+  +OnApply(robot : Robot&)
+  +TryMerge(...) : bool
+  +Clone() : unique_ptr<Status>
+}
+
+interface Item {
+  +type() : ItemType
+  +Use(robot : Robot&)
+  +Clone() : unique_ptr<Item>
+}
+
+class HealingPotion {
+  -heal_amount_ : int
+  +Use(robot : Robot&)
+  +Clone() : unique_ptr<Item>
+}
+
+class EnergyDrink {
+  -energy_amount_ : int
+  +Use(robot : Robot&)
+  +Clone() : unique_ptr<Item>
+}
+
+class AttackBooster {
+  -bonus_damage_ : int
+  -duration_turns_ : int
+  +Use(robot : Robot&)
+  +Clone() : unique_ptr<Item>
+}
+
+' --- СВЯЗИ ---
+ActionMenu ..> Game
+ActionMenu ..> Visual
+ActionMenu ..> InputManager
+Visual ..> Game
+Game ..> InputManager
+
+Game *-- Field
+Game *-- UnitManager
+Game *-- LevelGenerator
+Game *-- AbilityFactory
+Game *-- TurnController
+Game *-- BotController
+Game *-- GameCallbacks
+
+TurnController *-- GameCallbacks
+TurnController ..> Field
+TurnController ..> UnitManager
+BotController ..> Field
+BotController ..> UnitManager
+BotController ..> TurnController
+AbilityFactory ..> Ability
+AbilityFactory ..> PlayerRobot
+LevelGenerator ..> Field
+LevelGenerator ..> UnitManager
+
+Field *-- Cell
+UnitManager *-- PlayerRobot
+UnitManager *-- Robot
+PlayerRobot -|> Robot
+
+Robot *-- AbilityManager
+Robot *-- StatusManager
+PlayerRobot *-- Inventory
+
+AbilityManager *-- Ability
+StatusManager *-- Status
+Cell *-- Status
+Inventory *-- Item
+ItemPresenceStatus *-- Item
+
+SquareStrikeAbility ..|> Ability
+DistantStrikeAbility ..|> Ability
+HealAbility ..|> Ability
+TeleportAbility ..|> Ability
+
+BaseStatus ..|> Status
+SlowdownStatus --|> BaseStatus
+OverloadStatus --|> BaseStatus
+BurnStatus --|> BaseStatus
+ShieldStatus --|> BaseStatus
+AttackBoostStatus --|> BaseStatus
+ItemPresenceStatus --|> BaseStatus
+
+HealingPotion ..|> Item
+EnergyDrink ..|> Item
+AttackBooster ..|> Item
+
+SquareStrikeAbility ..> OverloadStatus
+DistantStrikeAbility ..> BurnStatus
+HealAbility ..> ShieldStatus
+AttackBooster ..> AttackBoostStatus
+@enduml
